@@ -280,9 +280,37 @@ func (r *Router) GroupWithMiddleware(mws []Middleware, fn func(rg *Router)) {
 }
 
 // ServeHTTP implements the http.Handler interface.
-// For routes not pre-wrapped (i.e. registered on the global router), it applies the parent's
-// middleware chain dynamically.
+//
+// When an Inertia instance is registered, every request runs through
+// gonertia's middleware. It sets "Vary: X-Inertia", forces a full reload
+// with a 409 when the client's asset version is stale, and turns a 302
+// after PUT/PATCH/DELETE into a 303. Without "Vary: X-Inertia" the browser
+// caches the JSON of an Inertia visit under the page's URL, then shows that
+// JSON as the whole page on Back/Forward or tab restore.
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if r.inertia == nil {
+		r.dispatch(w, req)
+		return
+	}
+
+	// gonertia sets Vary (overwriting), so keep what outer middleware
+	// already put there, such as the session manager's "Vary: Cookie".
+	prior := append([]string(nil), w.Header().Values("Vary")...)
+
+	r.inertia.Middleware(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		for _, v := range prior {
+			if !slices.Contains(w.Header().Values("Vary"), v) {
+				w.Header().Add("Vary", v)
+			}
+		}
+		r.dispatch(w, req)
+	})).ServeHTTP(w, req)
+}
+
+// dispatch matches the request to a route and runs it. For routes not
+// pre-wrapped (i.e. registered on the global router), it applies the
+// parent's middleware chain dynamically.
+func (r *Router) dispatch(w http.ResponseWriter, req *http.Request) {
 	path := cleanPath(req.URL.Path)
 	method := req.Method
 	var allowedMethods []string
