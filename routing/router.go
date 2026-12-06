@@ -348,13 +348,21 @@ func (r *Router) dispatch(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 
+	// The router's own 404 and 405 go through ctx.Error like any handler's
+	// error: an Error page for a visit, JSON for a submit, never the plain
+	// text Inertia would show in its modal.
+	// Without Inertia (an API router) they stay plain.
+	status := http.StatusNotFound
 	if len(allowedMethods) > 0 {
 		w.Header().Set("Allow", strings.Join(allowedMethods, ", "))
-		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		status = http.StatusMethodNotAllowed
+	}
+	if r.inertia == nil {
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
-
-	http.NotFound(w, req)
+	ctx := &Context{Response: w, Request: req, Inertia: r.inertia, resources: r.resources}
+	ctx.Error(statusError(status))
 }
 
 // Routes returns a slice of strings listing all registered routes.

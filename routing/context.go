@@ -122,6 +122,19 @@ func (ctx *Context) Error(err error, status ...int) {
 		props["message"] = foundation.ResolveError(err)
 	}
 
+	// A failed submit (anything but GET/HEAD) answers with JSON instead of
+	// a page: the client shows a toast and keeps the page the user is on,
+	// with whatever they typed. Without X-Inertia, Inertia hands it to its
+	// httpException event rather than swapping the page.
+	if m := ctx.Request.Method; m != http.MethodGet && m != http.MethodHead {
+		body := map[string]any{"error": errorCode(defaultStatus), "status": defaultStatus}
+		if msg, ok := props["message"]; ok {
+			body["message"] = msg
+		}
+		ctx.JSON(defaultStatus, body)
+		return
+	}
+
 	// Render the Inertia Error/Index component — the same screen in dev and
 	// prod, so its styling and navigation affordances show in both.
 	//
@@ -311,6 +324,23 @@ func (ctx *Context) mergeTranslations(pageTranslations map[string]string) map[st
 
 	return merged
 }
+
+// errorCode is the snake_case name of an HTTP status, e.g. "not_found",
+// sent as the "error" field of a JSON error.
+func errorCode(status int) string {
+	text := http.StatusText(status)
+	if text == "" {
+		return "error"
+	}
+	return strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(text, "-", " ")), " ", "_")
+}
+
+// statusError is an error that carries its HTTP status (it satisfies
+// foundation.ErrorFormatter), for the router's own 404 and 405.
+type statusError int
+
+func (e statusError) Status() int   { return int(e) }
+func (e statusError) Error() string { return http.StatusText(int(e)) }
 
 // statusOverrideWriter forces the eventual response status to a fixed
 // value, however it's committed — an explicit WriteHeader call, or an
