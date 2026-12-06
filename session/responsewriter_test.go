@@ -21,12 +21,18 @@ func TestSessionCookieSecureFollowsSetting(t *testing.T) {
 		w := &sessionResponseWriter{ResponseWriter: rec, sessionManager: m, request: r}
 		w.WriteHeader(http.StatusOK)
 
-		cookies := rec.Result().Cookies()
-		if len(cookies) != 1 {
-			t.Fatalf("secure=%v: %d cookies", secure, len(cookies))
+		var found bool
+		for _, c := range rec.Result().Cookies() {
+			if c.Name != "s" {
+				continue
+			}
+			found = true
+			if c.Secure != secure {
+				t.Errorf("secure=%v: cookie Secure=%v", secure, c.Secure)
+			}
 		}
-		if cookies[0].Secure != secure {
-			t.Errorf("secure=%v: cookie Secure=%v", secure, cookies[0].Secure)
+		if !found {
+			t.Fatalf("secure=%v: no session cookie", secure)
 		}
 	}
 }

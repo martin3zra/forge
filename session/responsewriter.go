@@ -48,5 +48,20 @@ func writeCookieIfNecessary(w *sessionResponseWriter) {
 
 	http.SetCookie(w.ResponseWriter, cookie)
 
+	// The current CSRF token, readable by the page, rewritten on every
+	// response so that a token rotated in another tab reaches this one too.
+	if token, ok := session.Get("csrf_token").(string); ok && token != "" {
+		http.SetCookie(w.ResponseWriter, &http.Cookie{
+			Name:     XSRFCookieName,
+			Value:    token,
+			HttpOnly: false,
+			Path:     "/",
+			Secure:   w.sessionManager.secure,
+			SameSite: http.SameSiteLaxMode,
+			Expires:  cookie.Expires,
+			MaxAge:   cookie.MaxAge,
+		})
+	}
+
 	w.done = true
 }

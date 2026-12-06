@@ -27,7 +27,8 @@ handler = mgr.Handle(next) // middleware: starts session, enforces CSRF, persist
 ## Middleware behavior (`Handle`)
 
 - Loads the session from the cookie (or creates a fresh one) and attaches it to the request context under `SessionContextKey{}`.
-- On `POST/PUT/PATCH/DELETE`, verifies the CSRF token from the `csrf_token` form field or `X-CSRF-Token` header — mismatch → `403`.
+- On `POST/PUT/PATCH/DELETE`, verifies the CSRF token from the `csrf_token` form field, the `X-CSRF-Token` header or the `X-XSRF-TOKEN` header (any one matching passes; constant-time compare). A mismatch → `419` with `{"error":"csrf_mismatch"}` (`session.StatusCSRFMismatch`); the session is saved and the response carries the current token, so the client can retry once.
+- Every response sets a readable `XSRF-TOKEN` cookie (`session.XSRFCookieName`) with the session's current token. Inertia's HTTP client sends it back as `X-XSRF-TOKEN`, so tabs keep working after the token rotates in another tab.
 - Writes the session cookie and persists the session after the handler runs.
 
 ## Working with a session

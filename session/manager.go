@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/subtle"
 	"log"
 	"net/http"
 	"time"
@@ -143,6 +144,16 @@ func (m *SessionManager) Invalidate(r *http.Request) error {
 	return nil
 }
 
+// StatusCSRFMismatch is the status of a request refused by the CSRF check
+// (Laravel's "419 Page Expired").
+const StatusCSRFMismatch = 419
+
+// XSRFCookieName is the cookie that carries the session's CSRF token to the
+// page's JavaScript. Inertia's HTTP client reads it and sends it back as
+// X-XSRF-TOKEN. It is not HttpOnly by design: the server still compares the
+// header with the token stored in the session, so a planted cookie can't pass.
+const XSRFCookieName = "XSRF-TOKEN"
+
 func (m *SessionManager) Handle(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, rws := m.Start(r)
@@ -162,8 +173,14 @@ func (m *SessionManager) Handle(next http.Handler) http.Handler {
 			r.Method == http.MethodPatch ||
 			r.Method == http.MethodDelete {
 			if !m.verifyCSRFToken(rws, session) {
-				// Can we trigger inertia from here?
-				http.Error(sw, "CSRF token mismatch", http.StatusForbidden)
+				// 419, as in Laravel: the client retries once with the token
+				// from the XSRF-TOKEN cookie this response carries. The session
+				// is saved so that a fresh one (the old one expired) matches the
+				// cookie on that retry.
+				m.save(session)
+				sw.Header().Set("Content-Type", "application/json")
+				sw.WriteHeader(StatusCSRFMismatch)
+				_, _ = sw.Write([]byte(`{"error":"csrf_mismatch"}`))
 				return
 			}
 		}
@@ -188,12 +205,19 @@ func (m *SessionManager) verifyCSRFToken(r *http.Request, session *Session) bool
 		return false
 	}
 
-	token := r.FormValue("csrf_token")
-	if token == "" {
-		token = r.Header.Get("X-CSRF-Token")
+	// Any of the three may carry the token: a form field, the header the app
+	// sets from the shared prop, or the header Inertia's client sets from the
+	// XSRF-TOKEN cookie. One match is enough.
+	for _, token := range []string{
+		r.FormValue("csrf_token"),
+		r.Header.Get("X-CSRF-Token"),
+		r.Header.Get("X-XSRF-TOKEN"),
+	} {
+		if token != "" && subtle.ConstantTimeCompare([]byte(sToken), []byte(token)) == 1 {
+			return true
+		}
 	}
-
-	return sToken == token
+	return false
 }
 
 func (m *SessionManager) AgeFlash(session *Session) {
