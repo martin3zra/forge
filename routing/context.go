@@ -127,7 +127,7 @@ func (ctx *Context) Error(err error, status ...int) {
 	// with whatever they typed. Without X-Inertia, Inertia hands it to its
 	// httpException event rather than swapping the page.
 	if m := ctx.Request.Method; m != http.MethodGet && m != http.MethodHead {
-		body := map[string]any{"error": errorCode(defaultStatus), "status": defaultStatus}
+		body := map[string]any{"code": errorCode(defaultStatus), "status": defaultStatus}
 		if msg, ok := props["message"]; ok {
 			body["message"] = msg
 		}
@@ -326,7 +326,7 @@ func (ctx *Context) mergeTranslations(pageTranslations map[string]string) map[st
 }
 
 // errorCode is the snake_case name of an HTTP status, e.g. "not_found",
-// sent as the "error" field of a JSON error.
+// sent as the "code" field of a JSON error. ("code", not "error": apps often show a JSON "error" to the user as a message.)
 func errorCode(status int) string {
 	text := http.StatusText(status)
 	if text == "" {

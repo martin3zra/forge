@@ -180,7 +180,7 @@ func (m *SessionManager) Handle(next http.Handler) http.Handler {
 				m.save(session)
 				sw.Header().Set("Content-Type", "application/json")
 				sw.WriteHeader(StatusCSRFMismatch)
-				_, _ = sw.Write([]byte(`{"error":"csrf_mismatch"}`))
+				_, _ = sw.Write([]byte(`{"code":"csrf_mismatch","status":419}`))
 				return
 			}
 		}

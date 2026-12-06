@@ -49,7 +49,7 @@ func TestErrorOnSubmitIsJSON(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("body %q: %v", rec.Body.String(), err)
 			}
-			if body["error"] != "forbidden" || body["status"] != float64(403) {
+			if body["code"] != "forbidden" || body["status"] != float64(403) {
 				t.Errorf("body %v", body)
 			}
 			if _, leaked := body["message"]; leaked {

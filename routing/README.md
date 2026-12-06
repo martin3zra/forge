@@ -236,7 +236,7 @@ r.GET("/lessons", func(ctx *routing.Context) {
 
 - **GET/HEAD** with Inertia registered: renders the `Error/Index` page with
   `{status}` (plus `message` outside production), with the real status code.
-- **Any other method**: JSON `{"error": "<status_code_name>", "status": n}`
+- **Any other method**: JSON `{"code": "<status_code_name>", "status": n}`
   (plus `message` outside production), without `X-Inertia`, so the client can
   show a toast and keep the page.
 - No Inertia: the `resources/views/error/500.html` template.

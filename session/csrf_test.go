@@ -181,7 +181,7 @@ func TestCSRFMismatchIs419JSONWithAFreshCookie(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type %q", ct)
 	}
-	if body := rec.Body.String(); body != `{"error":"csrf_mismatch"}` {
+	if body := rec.Body.String(); body != `{"code":"csrf_mismatch","status":419}` {
 		t.Errorf("body %q", body)
 	}
 	if c := cookieNamed(rec, XSRFCookieName); c == nil || c.Value != xsrf.Value {
