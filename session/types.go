@@ -17,6 +17,9 @@ type Session struct {
 	IpAddress      string
 	UserAgent      string
 	payload        map[string]any
+	// storeErr is set on the stand-in for a session the store couldn't
+	// read (see SessionManager.Start).
+	storeErr error
 }
 
 type SessionStore interface {

@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/martin3zra/forge/foundation"
+	"github.com/martin3zra/forge/session"
 	"github.com/romsar/gonertia/v3"
 )
 
@@ -30,6 +31,7 @@ type Route struct {
 	Wrapped    bool   // Indicates that the handler has been pre-wrapped.
 	IsGrouped  bool   // Flag to indicate this route was registered in a group.
 	Permission string // Stores the required permission for this route.
+	static     bool   // A FileServer route: served even when the session store is down.
 }
 
 // WithoutMiddleware excludes the specified middleware from being applied
@@ -153,6 +155,7 @@ func (r *Router) FileServer(prefix string, fileSystem http.FileSystem) {
 	fileRoute := r.GET(fileRoutePattern, func(ctx *Context) {
 		fileHandler.ServeHTTP(ctx.Response, ctx.Request)
 	})
+	fileRoute.static = true
 
 	// Exclude every global middleware for the file route.
 	for _, mw := range r.middlewares {
@@ -330,6 +333,17 @@ func (r *Router) dispatch(w http.ResponseWriter, req *http.Request) {
 				Params:    params,
 				Inertia:   r.inertia,
 				resources: r.resources,
+			}
+
+			// The session store is down (see session.StoreError): every
+			// page needs the session, so answer 503 before any middleware
+			// reads it. Static files don't, so the Error page's own assets
+			// still load.
+			if !route.static {
+				if err := session.StoreError(req); err != nil {
+					ctx.Error(foundation.ServiceUnavailable{Err: err})
+					return
+				}
 			}
 			finalHandler := route.Handler
 

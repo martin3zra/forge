@@ -3,11 +3,14 @@ package session
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
+	"errors"
 	"log"
 	"net/http"
 	"time"
 
 	"github.com/martin3zra/forge/foundation"
+	"github.com/martin3zra/playsql"
 	"github.com/romsar/gonertia/v3"
 )
 
@@ -69,13 +72,20 @@ func (m *SessionManager) Start(r *http.Request) (*Session, *http.Request) {
 	cookie, err := r.Cookie(m.cookieName)
 	if err == nil {
 		session, err = m.store.read(cookie.Value)
-		if err != nil {
+		if err != nil && !errors.Is(err, playsql.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
+			// The store can't be reached (the database is down or waking
+			// up). The session may well exist, so don't replace it: an
+			// empty stand-in carries the error, keeps the cookie's ID, and
+			// is never saved or sent back. See StoreError.
 			log.Printf("Failed to read session from store: %v", err)
+			session = newSession()
+			session.Id = cookie.Value
+			session.storeErr = err
 		}
 	}
 
 	// Generate a new session if the cookie is not present or the session is invalid
-	if session == nil || !m.validate(session) {
+	if session == nil || (session.storeErr == nil && !m.validate(session)) {
 		session = newSession()
 	}
 
@@ -158,20 +168,34 @@ func (m *SessionManager) Handle(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, rws := m.Start(r)
 
+		// Add essential headers
+		w.Header().Add("Vary", "Cookie")
+		w.Header().Add("Cache-Control", `no-cache="Set-Cookie"`)
+
+		if session.storeErr != nil {
+			// The session store is down. A submit can't be checked or
+			// saved, so it gets a 503 right here (JSON, for the client's
+			// toast). A visit goes on with the stand-in session: the router
+			// answers its pages with the 503 Error page and still serves
+			// static files. Either way the cookie is left alone, so the
+			// user is still signed in once the store is back.
+			if isSubmit(r.Method) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"code":"service_unavailable","status":503}`))
+				return
+			}
+			next.ServeHTTP(w, rws)
+			return
+		}
+
 		sw := &sessionResponseWriter{
 			ResponseWriter: w,
 			sessionManager: m,
 			request:        rws,
 		}
 
-		// Add essential headers
-		w.Header().Add("Vary", "Cookie")
-		w.Header().Add("Cache-Control", `no-cache="Set-Cookie"`)
-
-		if r.Method == http.MethodPost ||
-			r.Method == http.MethodPut ||
-			r.Method == http.MethodPatch ||
-			r.Method == http.MethodDelete {
+		if isSubmit(r.Method) {
 			if !m.verifyCSRFToken(rws, session) {
 				// 419, as in Laravel: the client retries once with the token
 				// from the XSRF-TOKEN cookie this response carries. The session
@@ -197,6 +221,34 @@ func (m *SessionManager) Handle(next http.Handler) http.Handler {
 		// Write the session cookie to the response if not already written
 		writeCookieIfNecessary(sw)
 	})
+}
+
+func isSubmit(method string) bool {
+	return method == http.MethodPost ||
+		method == http.MethodPut ||
+		method == http.MethodPatch ||
+		method == http.MethodDelete
+}
+
+// StoreError returns the error that kept the request's session from being
+// read, or nil. Non-nil means the session store (usually the database) is
+// unavailable and the request's session is an empty stand-in that will not
+// be saved; the router answers such visits with 503.
+func StoreError(r *http.Request) error {
+	session, ok := r.Context().Value(SessionContextKey{}).(*Session)
+	if !ok {
+		return nil
+	}
+	return session.storeErr
+}
+
+// WithStoreError returns r carrying a stand-in session whose store read
+// failed with err, as SessionManager.Handle sets up when the store is down.
+// It is for tests of code that checks StoreError (the router, for one).
+func WithStoreError(r *http.Request, err error) *http.Request {
+	session := newSession()
+	session.storeErr = err
+	return r.WithContext(context.WithValue(r.Context(), SessionContextKey{}, session))
 }
 
 func (m *SessionManager) verifyCSRFToken(r *http.Request, session *Session) bool {

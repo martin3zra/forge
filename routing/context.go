@@ -96,6 +96,7 @@ func (ctx *Context) Error(err error, status ...int) {
 		401: "Unauthorized.",
 		404: "Not Found.",
 		412: "Precondition Failed.",
+		503: "Service Unavailable.",
 	}
 
 	defaultStatus := 500
@@ -105,6 +106,10 @@ func (ctx *Context) Error(err error, status ...int) {
 
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, playsql.ErrNotFound) {
 		defaultStatus = http.StatusNotFound
+	}
+
+	if foundation.IsUnavailable(err) {
+		defaultStatus = http.StatusServiceUnavailable
 	}
 
 	if e, ok := err.(foundation.ErrorFormatter); ok {
